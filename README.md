@@ -69,5 +69,3 @@ source("main.R")
 ```
 
 All cleaned datasets, models, 12 PNG figures (`outputs/figures/`), and summary CSV tables (`outputs/tables/`) will be generated automatically.
-
-```
