@@ -70,7 +70,7 @@ p_monthly <- hotel_features %>%
   geom_text(data = ~ filter(.x, is_canceled == "Yes"),
             aes(label = cancel_pct, y = prop / 2),
             color = "white", fontface = "bold", size = 3.5) +
-  labs(title = "Monthly Cancellation Rate Falls From Summer to Winter (Jul-Dec 2015)",
+  labs(title = "Cancellations Fall to November, Then Rise in December (2015)",
        x = "Month", y = "Proportion of Bookings", fill = "Canceled") +
   theme_minimal()
 ggsave("outputs/figures/05_monthly_bookings_cancels.png", p_monthly, width = 7, height = 5, dpi = 300)
@@ -78,7 +78,7 @@ ggsave("outputs/figures/05_monthly_bookings_cancels.png", p_monthly, width = 7, 
 # 5. ADR by room type (boxplot)
 p_adr <- ggplot(hotel_features, aes(x = reserved_room_type, y = adr, fill = reserved_room_type)) +
   geom_boxplot(show.legend = FALSE) +
-  labs(title = "Average Daily Rate (ADR) Increases Across Higher Room Tiers",
+  labs(title = "Average Daily Rate (ADR) Varies by Room Type, Not in Letter Order",
        x = "Room Type", y = "ADR (EUR)") +
   theme_minimal()
 ggsave("outputs/figures/06_adr_by_room_type.png", p_adr, width = 7, height = 5, dpi = 300)
