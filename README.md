@@ -71,7 +71,3 @@ source("main.R")
 All cleaned datasets, models, 12 PNG figures (`outputs/figures/`), and summary CSV tables (`outputs/tables/`) will be generated automatically.
 
 ```
-
-> **Quick Reminder:** Since your scripts are now inside `R/`, make sure `main.R` calls `source("R/01_load_inspect.R")` through `source("R/07_evaluation_tuning.R")` (for example, `file.path("R", pipeline_scripts[i])`).
-
-```
