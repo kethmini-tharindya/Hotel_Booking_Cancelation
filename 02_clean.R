@@ -1,5 +1,9 @@
 library(tidyverse)
 
+# Create output folders
+dir.create("data/clean", recursive = TRUE, showWarnings = FALSE)
+dir.create("outputs/tables", recursive = TRUE, showWarnings = FALSE)
+
 # Load raw CSV and filter to 2015
 hotel_raw <- read_csv("data/raw/hotel_bookings.csv")
 hotel_2015 <- filter(hotel_raw, arrival_date_year == 2015)
@@ -54,6 +58,18 @@ hotel_clean <- hotel_clean %>%
     customer_type        = factor(customer_type)
   )
 
-dir.create("data/clean", recursive = TRUE, showWarnings = FALSE)
+#6.Count exact duplicate rows (reported only, not removed)
+is_copy <- duplicated(hotel_clean)   # TRUE for every extra copy after the first
+duplicate_summary <- tibble(
+  total_rows                = nrow(hotel_clean),
+  extra_copies              = sum(is_copy),
+  extra_copies_pct          = round(mean(is_copy) * 100, 1),
+  cancel_rate_copies_pct    = round(mean(hotel_clean$is_canceled[is_copy] == 1) * 100, 1),
+  cancel_rate_remaining_pct = round(mean(hotel_clean$is_canceled[!is_copy] == 1) * 100, 1)
+)
+cat("Step 6 - Extra duplicate copies:", sum(is_copy), "\n")
+print(as.data.frame(duplicate_summary))
+write_csv(duplicate_summary, "outputs/tables/duplicate_summary.csv")
+
 saveRDS(hotel_clean, "data/clean/hotel_2015_clean.rds")
 cat("Saved clean data. Final rows:", nrow(hotel_clean), "\n")
