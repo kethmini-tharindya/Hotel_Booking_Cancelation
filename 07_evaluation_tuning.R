@@ -16,10 +16,16 @@ test_data  <- cls$test_data
 # --- A. Prove Top-Feature Overlap (PRT, Non Refund, Groups, previous_cancellations) ---
 overlap_table <- train_data %>%
   mutate(has_prev_cancel = previous_cancellations > 0) %>%
-  count(has_prev_cancel, is_prt = (country_grouped == "PRT"), deposit_type, market_segment, sort = TRUE) %>%
-  mutate(pct = round(n / sum(n) * 100, 1)) %>%
+  group_by(has_prev_cancel, is_prt = (country_grouped == "PRT"), deposit_type, market_segment) %>%
+  summarise(n = n(), cancelled = sum(is_canceled == "Yes"), .groups = "drop") %>%
+  mutate(
+    pct                        = round(n / sum(n) * 100, 1),          # share of all training bookings
+    cancel_rate_pct            = round(cancelled / n * 100, 1),       # cancellation rate within the combination
+    share_of_cancellations_pct = round(cancelled / sum(cancelled) * 100, 1)  # share of all training cancellations
+  ) %>%
+  arrange(desc(n)) %>%
   head(8)
-print(overlap_table)
+print(as.data.frame(overlap_table))
 write_csv(overlap_table, "outputs/tables/top_features_overlap.csv")
 
 # --- B. Mean ADR by Month and Hotel (Proves Seasonal Drop in Nov-Dec) ---
@@ -35,6 +41,26 @@ adr_month_hotel <- hotel_features %>%
   arrange(hotel, arrival_date_month)
 print(adr_month_hotel)
 write_csv(adr_month_hotel, "outputs/tables/adr_by_month_hotel.csv")
+
+# Line chart of mean ADR by month and hotel
+# Put each label above the higher point and below the lower one, so labels miss the lines
+adr_plot_df <- adr_month_hotel %>%
+  group_by(arrival_date_month) %>%
+  mutate(label_vjust = ifelse(Mean_ADR == max(Mean_ADR), -1, 2)) %>%
+  ungroup()
+
+p_adr_month <- ggplot(adr_plot_df,
+                      aes(x = arrival_date_month, y = Mean_ADR, colour = hotel, group = hotel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  geom_text(aes(label = paste0("\u20ac", sprintf("%.0f", Mean_ADR)), vjust = label_vjust),
+            hjust = ifelse(adr_plot_df$arrival_date_month == "July" & adr_plot_df$label_vjust < 0, 1, 0.5),
+            size = 3.5, show.legend = FALSE) +
+  scale_y_continuous(expand = expansion(mult = c(0.08, 0.12))) +
+  labs(title = "Mean ADR by Month and Hotel (Jul-Dec 2015)",
+       x = "Month", y = "Mean ADR (EUR)", colour = "Hotel") +
+  theme_minimal()
+ggsave("outputs/figures/11_adr_by_month_hotel.png", p_adr_month, width = 8, height = 5, dpi = 300, bg = "white")
 
 # Helper function for test-set classification metrics
 eval_cls <- function(actual, probs, threshold = 0.5, model_name = "", cost_fn = 100, cost_fp = 15) {
@@ -85,6 +111,36 @@ rf_no_leak <- train(is_canceled ~ ., data = select(train_data, -all_of(leak_vars
                     method = "rf", metric = "ROC", trControl = ctrl, tuneGrid = tune_grid, ntree = 150)
 no_leak_probs <- predict(rf_no_leak, newdata = select(test_data, -all_of(leak_vars)), type = "prob")[, "Yes"]
 
+# 4. History Ablation (RF without prior-cancellation history)
+fit_rf_without <- function(drop_vars) {
+  set.seed(123)
+  fit <- train(is_canceled ~ ., data = select(train_data, -all_of(drop_vars)),
+               method = "rf", metric = "ROC", trControl = ctrl, tuneGrid = tune_grid, ntree = 150)
+  list(fit = fit,
+       probs = predict(fit, newdata = select(test_data, -all_of(drop_vars)), type = "prob")[, "Yes"])
+}
+no_prevc   <- fit_rf_without("previous_cancellations")
+no_history <- fit_rf_without(c("previous_cancellations", "previous_bookings_not_canceled"))
+
+# 5. Save tuning results for every tuned Random Forest
+tuning_table <- function(fit, model_label) {
+  fit$results %>%
+    mutate(Model = model_label, ntree = 150, cv_folds = 3,
+           selected = mtry == fit$bestTune$mtry) %>%
+    relocate(Model) %>%
+    mutate(across(c(ROC, Sens, Spec, ROCSD, SensSD, SpecSD), ~ round(.x, 4)))
+}
+tuning_results <- bind_rows(
+  tuning_table(rf_tuned,       "RF Tuned (All Features)"),
+  tuning_table(rf_no_leak,     "RF Tuned (No Post-Booking Vars)"),
+  tuning_table(no_prevc$fit,   "RF Tuned (No previous_cancellations)"),
+  tuning_table(no_history$fit, "RF Tuned (No Booking History Vars)")
+)
+cat("\nTuning grid: mtry =", paste(tune_grid$mtry, collapse = ", "), "| trees = 150 | folds = 3\n")
+cat("Best mtry (all features):", rf_tuned$bestTune$mtry, "\n")
+print(tuning_results)
+write_csv(tuning_results, "outputs/tables/rf_tuning_results.csv")
+
 # Default 0.50 comparison table
 cls_table <- bind_rows(
   eval_cls(test_data$is_canceled, glm_test_probs,     0.50, "GLM (With Deposit)"),
@@ -92,9 +148,11 @@ cls_table <- bind_rows(
   eval_cls(test_data$is_canceled, cls$rf_probs_with,  0.50, "RF Untuned (With Deposit)"),
   eval_cls(test_data$is_canceled, cls$rf_probs_no,    0.50, "RF Untuned (No Deposit)"),
   eval_cls(test_data$is_canceled, tuned_probs,        0.50, "RF Tuned (All Features)"),
-  eval_cls(test_data$is_canceled, no_leak_probs,      0.50, "RF Tuned (No Post-Booking Vars)")
+  eval_cls(test_data$is_canceled, no_leak_probs,      0.50, "RF Tuned (No Post-Booking Vars)"),
+  eval_cls(test_data$is_canceled, no_prevc$probs,     0.50, "RF Tuned (No previous_cancellations)"),
+  eval_cls(test_data$is_canceled, no_history$probs,   0.50, "RF Tuned (No Booking History Vars)")
 )
-print(cls_table)
+print(as.data.frame(cls_table))
 
 # --- D. Fair CV Cost-Based Threshold Selection for BOTH GLM and RF ---
 thresholds <- c(0.50, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10)
@@ -155,9 +213,9 @@ lines(1 - roc_rf$specificities, roc_rf$sensitivities, col = "darkred", lwd = 2)
 lines(1 - roc_noleak$specificities, roc_noleak$sensitivities, col = "darkgreen", lwd = 2, lty = 2)
 abline(a = 0, b = 1, col = "gray70", lty = 3)
 legend("bottomright",
-       legend = c(paste("GLM (AUC =", round(auc(roc_glm), 3), ")"),
-                  paste("Tuned RF (AUC =", round(auc(roc_rf), 3), ")"),
-                  paste("RF No Post-Booking (AUC =", round(auc(roc_noleak), 3), ")")),
+       legend = c(sprintf("GLM (AUC = %.4f)", as.numeric(auc(roc_glm))),
+                  sprintf("Tuned RF (AUC = %.4f)", as.numeric(auc(roc_rf))),
+                  sprintf("RF No Post-Booking (AUC = %.4f)", as.numeric(auc(roc_noleak)))),
        col = c("steelblue", "darkred", "darkgreen"), lwd = 2, lty = c(1, 1, 2))
 dev.off()
 
