@@ -1,5 +1,8 @@
 library(tidyverse)
 
+# Create output folder
+dir.create("data/clean", recursive = TRUE, showWarnings = FALSE)
+
 # Load cleaned 2015 data
 hotel_clean <- readRDS("data/clean/hotel_2015_clean.rds")
 
