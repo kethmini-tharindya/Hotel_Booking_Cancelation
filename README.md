@@ -61,7 +61,8 @@ install.packages(c(
 
 1. Clone the repository and open the folder in RStudio (set working directory to the repository root).
 2. Confirm `data/raw/hotel_bookings.csv` is present.
-3. Run:
+3. Confirm 1 to 7 Codes are in R folder and main.R in Hotel_Booking_Cancelation/(Main folder)
+4. Run:
 
 ```r
 source("main.R")
